@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>LaoSign AI — Lao Sign Language Interpreter</title>
+<link rel="icon" type="image/png" href="logo.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,700&family=Noto+Sans+Lao:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    /* brand: navy #081C54 -> azure #0481E3 (from logo) */
+    --navy:        #081C54;
+    --azure:       #0481E3;
+    --sky:         #38B6F0;
+    --accent:      #0481E3;
+    --accent-2:    #38B6F0;
+    --accent-text: #0B63C9;
+    --bg:          #EEF4FD;
+    --surface:     #FFFFFF;
+    --heading:     #081C54;
+    --text:        #1A2746;
+    --muted:       #4A5C7E;
+    --muted-2:     #7488A8;
+    --line:        #E1E8F4;
+    --line-2:      #CFD9EC;
+    --shadow-sm: 0 1px 2px rgba(8,28,84,0.06);
+    --shadow-lg: 0 26px 60px rgba(8,28,84,0.14);
+    --radius:    22px;
+    --ease:      cubic-bezier(0.22, 0.61, 0.36, 1);
+    --z-overlay: 20;
+    --z-hint:    30;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body {
+    font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    color: var(--text);
+    background: linear-gradient(180deg, #FFFFFF 0%, var(--bg) 100%) fixed;
+    min-height: 100vh;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  .orbs { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+  .orbs i { position: absolute; border-radius: 50%; filter: blur(100px); opacity: 0.35; }
+  .orbs i:nth-child(1){ width: 560px; height: 560px; top: -200px; right: -140px;
+    background: radial-gradient(circle, rgba(4,129,227,0.30), transparent 70%); }
+  .orbs i:nth-child(2){ width: 480px; height: 480px; bottom: -180px; left: -140px;
+    background: radial-gradient(circle, rgba(56,182,240,0.26), transparent 70%); }
+
+  .wrap { position: relative; z-index: 1; max-width: 1320px; margin: 0 auto; padding: 28px 24px 44px; }
+
+  /* ---------- header ---------- */
+  header { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 22px; }
+  .brand { display: flex; align-items: center; gap: 14px; }
+  .brand img.logo { width: 76px; height: 76px; object-fit: contain; display: block; flex-shrink: 0; }
+  .brand h1 { font-family: "Space Grotesk", sans-serif; font-weight: 700; font-size: 22px; letter-spacing: -0.4px; line-height: 1.15; color: var(--heading); }
+  .brand h1 b { background: linear-gradient(100deg, var(--azure), var(--sky)); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 700; }
+  .brand p { color: var(--muted); font-size: 13px; }
+  .badges { display: flex; gap: 10px; flex-wrap: wrap; }
+  .badge { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted);
+    background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; box-shadow: var(--shadow-sm); }
+  .badge svg { width: 14px; height: 14px; color: var(--accent); }
+
+  /* ---------- live camera stage (now the centerpiece) ---------- */
+  .stage-wrap { display: flex; justify-content: center; }
+  .stage {
+    position: relative;
+    width: min(100%, 112vh);   /* bounded by viewport height so the 4:3 view stays fully visible */
+    aspect-ratio: 4 / 3;
+    border-radius: var(--radius); overflow: hidden;
+    background: #0A1330; border: 1px solid var(--line-2); box-shadow: var(--shadow-lg);
+  }
+  #canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  .overlay { position: absolute; inset: 0; z-index: var(--z-overlay); display: flex; flex-direction: column;
+    justify-content: space-between; padding: 18px 20px; pointer-events: none; }
+  .topbar { display: flex; justify-content: space-between; align-items: flex-start; }
+  .pill { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--navy);
+    background: rgba(255,255,255,0.82); backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,0.6); border-radius: 999px; padding: 8px 14px; box-shadow: var(--shadow-sm); }
+  .pill.muted { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted-2); transition: background 0.25s var(--ease); }
+  .dot.live { background: var(--accent); box-shadow: 0 0 0 4px rgba(4,129,227,0.25); animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{ box-shadow: 0 0 0 3px rgba(4,129,227,0.30);} 50%{ box-shadow: 0 0 0 7px rgba(4,129,227,0);} }
+
+  .prediction { align-self: center; text-align: center; width: 100%; padding: 0 16px; opacity: 0; transition: opacity 0.25s var(--ease); }
+  .prediction .word { font-family: "Noto Sans Lao", "Space Grotesk", sans-serif; font-weight: 700;
+    font-size: clamp(42px, 7.5vw, 104px); line-height: 1.15; letter-spacing: 0;
+    background: linear-gradient(180deg, #ffffff, #cfe7ff);
+    -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: 0 8px 50px rgba(0,0,0,0.6); }
+  .prediction .subword { font-family: "Space Grotesk", sans-serif; font-weight: 600; font-size: clamp(13px, 1.8vw, 18px);
+    text-transform: uppercase; letter-spacing: 2px; color: rgba(255,255,255,0.82); margin-top: 8px; text-shadow: 0 2px 12px rgba(0,0,0,0.6); }
+  .confbar { width: min(280px, 56%); height: 9px; margin: 18px auto 0; background: rgba(255,255,255,0.35); border-radius: 999px; overflow: hidden; }
+  .confbar > i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, var(--azure), var(--sky)); border-radius: 999px; transition: width 0.12s linear; }
+  .conf-label { margin-top: 9px; font-size: 12.5px; color: rgba(255,255,255,0.85); letter-spacing: 0.3px; }
+
+  .hint { position: absolute; inset: 0; z-index: var(--z-hint); display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 24px; text-align: center; padding: 36px; background: linear-gradient(180deg, rgba(8,19,48,0.62), rgba(8,19,48,0.82)); backdrop-filter: blur(4px); }
+  .hint .hicon { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center;
+    background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.25); color: #fff; }
+  .hint .hicon svg { width: 32px; height: 32px; }
+  .hint p { color: rgba(255,255,255,0.9); max-width: 380px; font-size: 15.5px; }
+
+  button.btn { font-family: "DM Sans", sans-serif; font-weight: 700; font-size: 16px; color: #fff; cursor: pointer; pointer-events: auto;
+    background: linear-gradient(135deg, var(--azure), var(--sky)); border: 0; border-radius: 14px; padding: 15px 30px;
+    display: inline-flex; align-items: center; gap: 10px;
+    box-shadow: 0 10px 28px rgba(4,129,227,0.40), inset 0 1px 0 rgba(255,255,255,0.35);
+    transition: transform 0.18s var(--ease), box-shadow 0.25s var(--ease), filter 0.2s var(--ease); }
+  button.btn svg { width: 20px; height: 20px; }
+  button.btn:hover { filter: brightness(1.06); box-shadow: 0 14px 36px rgba(4,129,227,0.5), inset 0 1px 0 rgba(255,255,255,0.35); }
+  button.btn:active { transform: translateY(1px); }
+  button.btn:disabled { filter: grayscale(0.3) brightness(0.95); cursor: progress; box-shadow: var(--shadow-sm); }
+
+  footer { margin-top: 22px; text-align: center; color: var(--muted-2); font-size: 12.5px; }
+  footer strong { color: var(--muted); font-weight: 600; }
+
+  button:focus-visible, a:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(4,129,227,0.5); }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+
+  /* mobile: portrait full-height camera for the largest possible signing area */
+  @media (max-width: 600px) {
+    .wrap { padding: 18px 14px 30px; }
+    .brand img.logo { width: 60px; height: 60px; }
+    .brand h1 { font-size: 19px; }
+    .stage { width: 100%; aspect-ratio: auto; height: 78vh; }
+    .hint .hicon { width: 70px; height: 70px; }
+    .hint .hicon svg { width: 36px; height: 36px; }
+    .hint p { max-width: 92%; font-size: 16px; }
+    button.btn { font-size: 18px; padding: 17px 32px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+  }
+</style>
+</head>
+<body>
+  <div class="orbs" aria-hidden="true"><i></i><i></i></div>
+
+  <div class="wrap">
+    <header>
+      <div class="brand">
+        <img class="logo" src="logo.png" alt="LaoSign AI logo" />
+        <div>
+          <h1>LaoSign <b>AI</b></h1>
+          <p>Real-time Lao Sign Language interpreter</p>
+        </div>
+      </div>
+      <div class="badges">
+        <span class="badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m9 12 2 2 4-4"/></svg>
+          Runs in your browser
+        </span>
+        <span class="badge">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          Private · no uploads
+        </span>
+      </div>
+    </header>
+
+    <!-- ---------- live camera ---------- -->
+    <section class="stage-wrap" aria-label="Live camera and prediction">
+      <div class="stage">
+        <canvas id="canvas" width="640" height="480" role="img" aria-label="Live webcam with hand tracking overlay"></canvas>
+        <div class="overlay">
+          <div class="topbar">
+            <span class="pill"><span class="dot" id="statusDot"></span><span id="statusText" role="status" aria-live="polite">idle</span></span>
+            <span class="pill muted"><span id="fps">– fps</span></span>
+          </div>
+          <div class="prediction" id="prediction" aria-live="polite">
+            <div class="word" id="word">–</div>
+            <div class="subword" id="subword"></div>
+            <div class="confbar"><i id="confFill"></i></div>
+            <div class="conf-label">confidence</div>
+          </div>
+        </div>
+        <div class="hint" id="hint">
+          <span class="hicon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+          </span>
+          <p>Allow camera access, then make a sign and hold it — the prediction appears live.</p>
+          <button class="btn" id="startBtn" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+            Start camera
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      Powered by <strong>MediaPipe</strong> hand tracking · model inference runs <strong>locally</strong> in your browser.
+    </footer>
+  </div>
+
+<script type="module">
+import { HandLandmarker, FilesetResolver }
+  from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.20/vision_bundle.mjs";
+
+// ---- config that mirrors the Python pipeline ----
+const HAND_TASK_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.20/wasm";
+const FEATURES_PER_HAND = 63;   // 21 landmarks * 3
+const TOTAL_FEATURES = 126;
+const CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]
+];
+// fixed defaults (controls panel removed from the UI)
+const THRESHOLD = 0.60;   // minimum softmax confidence to accept a prediction
+const SMOOTH_N  = 5;      // frames of majority-vote smoothing (lower = snappier)
+
+// English label -> Lao translation (edit these to refine the wording)
+const LAO = {
+  hello: "ສະບາຍດີ",
+  how_are_you: "ສະບາຍດີບໍ່",
+  how_much: "ເທົ່າໃດ",
+  now: "ຕອນນີ້",
+  okay: "ໂອເຄ",
+  sorry: "ຂໍໂທດ",
+  thank_you: "ຂອບໃຈ",
+  please_help_me: "ຊ່ວຍຂ້ອຍແດ່",
+  take_care: "ຮັກສາໂຕເດີ້",
+  I: "ຂ້ອຍ",
+  you: "ເຈົ້າ",
+  name: "ຊື່",
+  zero: "0",
+  one: "1",
+  two: "2",
+  three: "3",
+  four: "4",
+  five: "5",
+  six: "6",
+  seven: "7",
+  eight: "8",
+  nine: "9",
+  ten: "10",
+};
+
+// ---- DOM ----
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const startBtn = document.getElementById("startBtn");
+const hint = document.getElementById("hint");
+const wordEl = document.getElementById("word");
+const subwordEl = document.getElementById("subword");
+const predEl = document.getElementById("prediction");
+const confFill = document.getElementById("confFill");
+const fpsEl = document.getElementById("fps");
+const statusDot = document.getElementById("statusDot");
+const statusText = document.getElementById("statusText");
+
+let model, labels, handLandmarker, video;
+const history = [];
+
+// ---- load the exported MLP weights ----
+async function loadModel() {
+  const res = await fetch("model.json");
+  const data = await res.json();
+  model = data.layers;
+  labels = data.labels;
+}
+
+// ---- forward pass (identical math to the Keras MLP) ----
+function dense(input, layer) {
+  const { W, b, activation } = layer;
+  const out = new Float32Array(b.length);
+  for (let j = 0; j < b.length; j++) {
+    let s = b[j];
+    for (let i = 0; i < input.length; i++) s += input[i] * W[i][j];
+    out[j] = s;
+  }
+  if (activation === "relu") {
+    for (let j = 0; j < out.length; j++) if (out[j] < 0) out[j] = 0;
+  } else if (activation === "softmax") {
+    let m = -Infinity;
+    for (const v of out) if (v > m) m = v;
+    let sum = 0;
+    for (let j = 0; j < out.length; j++) { out[j] = Math.exp(out[j] - m); sum += out[j]; }
+    for (let j = 0; j < out.length; j++) out[j] /= sum;
+  }
+  return out;
+}
+function predict(vec) {
+  let x = vec;
+  for (const layer of model) x = dense(x, layer);
+  let idx = 0;
+  for (let j = 1; j < x.length; j++) if (x[j] > x[idx]) idx = j;
+  return { label: labels[idx], conf: x[idx] };
+}
+
+// ---- feature extraction (mirrors landmarks.py exactly) ----
+function normalizeHand(lm) {
+  const wx = lm[0].x, wy = lm[0].y, wz = lm[0].z;
+  const refx = lm[9].x - wx, refy = lm[9].y - wy, refz = lm[9].z - wz;
+  let scale = Math.hypot(refx, refy, refz);
+  if (scale < 1e-6) scale = 1;
+  const out = new Float32Array(FEATURES_PER_HAND);
+  for (let i = 0; i < 21; i++) {
+    out[i*3]   = (lm[i].x - wx) / scale;
+    out[i*3+1] = (lm[i].y - wy) / scale;
+    out[i*3+2] = (lm[i].z - wz) / scale;
+  }
+  return out;
+}
+function buildFeatureVector(result) {
+  const vec = new Float32Array(TOTAL_FEATURES);
+  const lms = result.landmarks || [];
+  const handed = result.handednesses || result.handedness || [];
+  for (let h = 0; h < lms.length; h++) {
+    const label = handed[h]?.[0]?.categoryName || "Right";
+    const offset = label === "Left" ? 0 : FEATURES_PER_HAND;
+    vec.set(normalizeHand(lms[h]), offset);
+  }
+  return vec;
+}
+
+// ---- drawing ----
+function drawLandmarks(result) {
+  const lms = result.landmarks || [];
+  const w = canvas.width, h = canvas.height;
+  for (const hand of lms) {
+    ctx.strokeStyle = "rgba(56,182,240,0.95)"; ctx.lineWidth = 3;
+    for (const [a, b] of CONNECTIONS) {
+      ctx.beginPath();
+      ctx.moveTo(hand[a].x * w, hand[a].y * h);
+      ctx.lineTo(hand[b].x * w, hand[b].y * h);
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#0481E3";
+    for (const p of hand) {
+      ctx.beginPath(); ctx.arc(p.x * w, p.y * h, 4, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}
+
+function setStatus(live, text) {
+  statusDot.classList.toggle("live", live);
+  statusText.textContent = text;
+}
+
+// ---- main loop ----
+let lastTime = performance.now(), lastVideoTime = -1;
+function loop() {
+  const now = performance.now();
+  // mirror the frame onto the canvas BEFORE detection — matches the
+  // cv2.flip() in collect.py so Left/Right handedness stays consistent.
+  ctx.save();
+  ctx.scale(-1, 1);
+  ctx.drawImage(video, -canvas.width, 0, canvas.width, canvas.height);
+  ctx.restore();
+
+  if (video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    const result = handLandmarker.detectForVideo(canvas, now);
+    drawLandmarks(result);
+
+    const hasHands = (result.landmarks || []).length > 0;
+    if (hasHands) {
+      const { label, conf } = predict(buildFeatureVector(result));
+      if (conf >= THRESHOLD) history.push(label);
+      while (history.length > SMOOTH_N) history.shift();
+    } else {
+      history.length = 0;
+    }
+
+    // majority vote over recent frames
+    let shown = "", confShown = 0;
+    if (history.length) {
+      const counts = {};
+      for (const l of history) counts[l] = (counts[l] || 0) + 1;
+      shown = Object.keys(counts).reduce((a, b) => counts[a] >= counts[b] ? a : b);
+      confShown = counts[shown] / history.length;
+    }
+
+    if (shown && shown !== "neutral") {
+      predEl.style.opacity = 1;
+      wordEl.textContent = LAO[shown] || shown.replace(/_/g, " ");
+      subwordEl.textContent = shown.replace(/_/g, " ");
+      confFill.style.width = (confShown * 100) + "%";
+    } else {
+      predEl.style.opacity = shown === "neutral" ? 0.35 : 0;
+      if (shown === "neutral") { wordEl.textContent = "…"; subwordEl.textContent = ""; confFill.style.width = "0%"; }
+    }
+  }
+
+  const fps = 1000 / (now - lastTime); lastTime = now;
+  fpsEl.textContent = fps.toFixed(0) + " fps";
+  requestAnimationFrame(loop);
+}
+
+// ---- startup ----
+async function start() {
+  startBtn.disabled = true;
+  startBtn.textContent = "Loading model…";
+  try {
+    await loadModel();
+    const vision = await FilesetResolver.forVisionTasks(WASM_URL);
+    handLandmarker = await HandLandmarker.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: HAND_TASK_URL, delegate: "GPU" },
+      numHands: 2,
+      runningMode: "VIDEO",
+      minHandDetectionConfidence: 0.5,
+      minHandPresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5,
+    });
+
+    video = document.createElement("video");
+    video.autoplay = true; video.playsInline = true;
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: 640, height: 480 }, audio: false,
+    });
+    video.srcObject = stream;
+    await new Promise(r => video.onloadedmetadata = r);
+    await video.play();
+
+    hint.style.display = "none";
+    setStatus(true, "live");
+    loop();
+  } catch (err) {
+    console.error(err);
+    startBtn.disabled = false;
+    startBtn.textContent = "Start camera";
+    setStatus(false, "error");
+    hint.querySelector("p").textContent =
+      "Could not start: " + err.message + ". Make sure you opened this over http://localhost and allowed camera access.";
+  }
+}
+
+startBtn.addEventListener("click", start);
+</script>
+</body>
+</html>
